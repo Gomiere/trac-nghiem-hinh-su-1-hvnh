@@ -24,12 +24,12 @@
 
   let store = loadStore();
   let view = 'home'; // home | practice | tf50 | exam | flashcard | ref | wrong
-  let activeDeckId = 1;
+  let activeDeckId = 0; // 0 = All 300 questions, 1..10 = specific deck
   let practiceFilter = 'all'; // all | mcq | tf | unanswered
   let currentIdx = 0;
 
   // Flashcard state
-  let fcSource = 'deck-1'; // deck-1..deck-10 | tf50 | wrong
+  let fcSource = 'all'; // all | deck-1..deck-10 | tf50 | wrong
   let fcIdx = 0;
   let fcFlipped = false;
 
@@ -134,7 +134,7 @@
   function setView(nextView, opts) {
     if (nextView !== 'exam') stopExamTimer();
     view = nextView;
-    if (opts && opts.deckId) activeDeckId = opts.deckId;
+    if (opts && typeof opts.deckId === 'number') activeDeckId = opts.deckId;
     if (opts && typeof opts.filter === 'string') practiceFilter = opts.filter;
     if (opts && typeof opts.resetIdx === 'boolean' && opts.resetIdx) currentIdx = 0;
     if (opts && opts.fcSource) {
@@ -260,6 +260,12 @@
     });
   }
 
+  function getBasePracticePool() {
+    if (activeDeckId === 0) return ALL_QUESTIONS.slice();
+    const deck = DECKS.find(function (d) { return d.id === activeDeckId; }) || DECKS[0];
+    return deck ? deck.questions.slice() : [];
+  }
+
   function getActiveQuestionPool() {
     if (view === 'tf50') {
       return ALL_QUESTIONS.filter(function (q) { return q.type === 'tf'; });
@@ -267,8 +273,7 @@
     if (view === 'wrong') {
       return ALL_QUESTIONS.filter(function (q) { return store.wrong.indexOf(q.id) !== -1; });
     }
-    const deck = DECKS.find(function (d) { return d.id === activeDeckId; }) || DECKS[0];
-    let list = deck ? deck.questions.slice() : [];
+    let list = getBasePracticePool();
     if (practiceFilter === 'mcq') list = list.filter(function (q) { return q.type === 'mcq'; });
     if (practiceFilter === 'tf') list = list.filter(function (q) { return q.type === 'tf'; });
     if (practiceFilter === 'unanswered') list = list.filter(function (q) { return store.answers[q.id] === undefined; });
@@ -281,16 +286,28 @@
 
     let topToolbar = '';
     if (view === 'practice') {
-      let optsHtml = DECKS.map(function (d) {
+      const baseList = getBasePracticePool();
+      const totalBase = baseList.length;
+      const mcqBase = baseList.filter(function (q) { return q.type === 'mcq'; }).length;
+      const tfBase = baseList.filter(function (q) { return q.type === 'tf'; }).length;
+
+      let deckStrip = '<button type="button" class="pill-btn' + (activeDeckId === 0 ? ' active' : '') + '" data-deck-pill="0">Tất cả 300 câu</button>';
+      deckStrip += DECKS.map(function (d) {
+        return '<button type="button" class="pill-btn' + (activeDeckId === d.id ? ' active' : '') + '" data-deck-pill="' + d.id + '">Đề ' + d.id + ' (30)</button>';
+      }).join('');
+
+      let optsHtml = '<option value="0"' + (activeDeckId === 0 ? ' selected' : '') + '>Tất cả 10 Bộ đề (300 câu: 250 Trắc nghiệm + 50 Đúng/Sai)</option>';
+      optsHtml += DECKS.map(function (d) {
         return '<option value="' + d.id + '"' + (d.id === activeDeckId ? ' selected' : '') + '>' + esc(d.title) + '</option>';
       }).join('');
       topToolbar =
         '<div class="quiz-toolbar">' +
-          '<select id="deck-select" class="btn btn-sm" style="max-width:420px">' + optsHtml + '</select>' +
+          '<div class="deck-strip">' + deckStrip + '</div>' +
+          '<select id="deck-select" class="btn btn-sm" style="max-width:440px">' + optsHtml + '</select>' +
           '<div class="filter-pills">' +
-            filterPill('all', 'Tất cả (30)') +
-            filterPill('mcq', 'Trắc nghiệm (25)') +
-            filterPill('tf', 'Đúng/Sai (5)') +
+            filterPill('all', 'Tất cả (' + totalBase + ')') +
+            filterPill('mcq', 'Trắc nghiệm (' + mcqBase + ')') +
+            filterPill('tf', 'Đúng/Sai (' + tfBase + ')') +
             filterPill('unanswered', 'Chưa làm') +
           '</div>' +
         '</div>';
@@ -434,6 +451,13 @@
         render();
       });
     }
+    app.querySelectorAll('[data-deck-pill]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        activeDeckId = Number(b.getAttribute('data-deck-pill'));
+        currentIdx = 0;
+        render();
+      });
+    });
     app.querySelectorAll('[data-pfilter]').forEach(function (b) {
       b.addEventListener('click', function () {
         practiceFilter = b.getAttribute('data-pfilter');
@@ -635,6 +659,7 @@
 
   // 3D Flashcard Mode
   function getFlashcardPool() {
+    if (fcSource === 'all') return ALL_QUESTIONS;
     if (fcSource === 'tf50') return ALL_QUESTIONS.filter(function (q) { return q.type === 'tf'; });
     if (fcSource === 'wrong') return ALL_QUESTIONS.filter(function (q) { return store.wrong.indexOf(q.id) !== -1; });
     const dId = Number(fcSource.replace('deck-', '')) || 1;
@@ -646,7 +671,8 @@
     const pool = getFlashcardPool();
     if (fcIdx >= pool.length) fcIdx = 0;
 
-    let selOpts = DECKS.map(function (d) {
+    let selOpts = '<option value="all"' + (fcSource === 'all' ? ' selected' : '') + '>Tất cả 300 Thẻ (10 Bộ đề)</option>';
+    selOpts += DECKS.map(function (d) {
       return '<option value="deck-' + d.id + '"' + (fcSource === 'deck-' + d.id ? ' selected' : '') + '>' + esc(d.title) + '</option>';
     }).join('');
     selOpts += '<option value="tf50"' + (fcSource === 'tf50' ? ' selected' : '') + '>Bộ 50 Câu Đúng / Sai Phá Bẫy</option>';
